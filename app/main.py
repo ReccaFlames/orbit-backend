@@ -1,0 +1,130 @@
+# app/main.py
+import datetime
+from contextlib import asynccontextmanager
+from fastapi import FastAPI, Depends, HTTPException, status
+from sqlalchemy.orm import Session
+from typing import List
+
+from .database import engine, get_db, Base
+from . import models, schemas
+from .services import ollama_service
+
+
+# 1. Lifespan event to create tables on startup
+@asynccontextmanager
+async def lifespan(app: FastAPI):
+    Base.metadata.create_all(bind=engine)
+    yield
+
+
+# 2. Initialize FastAPI
+app = FastAPI(
+    title="Orbit API",
+    description="Local-first AI orchestrator for life, career, and relationships.",
+    version="0.1.0",
+    lifespan=lifespan
+)
+
+
+# --- Basic Health Check ---
+@app.get("/health", tags=["System"])
+def health_check():
+    return {"status": "Orbit backend is running locally."}
+
+
+# --- Inbox Routes (Frictionless Capture) ---
+@app.post("/api/inbox", response_model=schemas.InboxItemResponse, status_code=status.HTTP_201_CREATED)
+async def create_and_process_inbox(item: schemas.InboxItemCreate, db: Session = Depends(get_db)):
+    # 1. Frictionless Capture: Save raw text immediately
+    db_item = models.InboxItem(raw_text=item.raw_text)
+    db.add(db_item)
+    db.commit()
+    db.refresh(db_item)
+
+    # 2. AI Orchestration: Call local LLM
+    try:
+        parsed_data = await ollama_service.process_brain_dump(item.raw_text)
+
+        # 3. State Routing: Save to respective tables
+
+        # Process Tasks
+        for t in parsed_data.get("tasks", []):
+            new_task = models.Task(
+                title=t["title"],
+                category=models.TaskCategory(t["category"])
+            )
+            db.add(new_task)
+
+        # Process Study Sessions (SMART UPSERT)
+        today = datetime.date.today()
+        for s in parsed_data.get("study_sessions", []):
+            # Check if a session for today already exists
+            existing_session = db.query(models.StudySession).filter(models.StudySession.date == today).first()
+
+            if existing_session:
+                # Update the existing session
+                if s.get("topic"):
+                    existing_session.topic = s.get("topic")
+                if s.get("leetcode_problem_url"):
+                    existing_session.leetcode_problem_url = s.get("leetcode_problem_url")
+            else:
+                # Create a new session
+                new_study = models.StudySession(
+                    date=today,
+                    topic=s.get("topic"),
+                    leetcode_problem_url=s.get("leetcode_problem_url")
+                )
+                db.add(new_study)
+
+        # Process Relationship Notes
+        for r in parsed_data.get("relationship_notes", []):
+            new_note = models.RelationshipNote(
+                type=models.NoteType(r["type"]),
+                title=r["title"]
+            )
+            db.add(new_note)
+
+        # Mark as successfully processed
+        db_item.processed = True
+        db.commit()
+
+    except Exception as e:
+        # If AI fails, we don't crash. The item remains unprocessed for manual retry.
+        print(f"AI Processing failed: {e}")
+        db.rollback()  # Ensure we rollback the failed transaction cleanly
+
+    return db_item
+
+
+@app.get("/api/inbox", response_model=List[schemas.InboxItemResponse])
+def get_unprocessed_inbox(db: Session = Depends(get_db)):
+    return db.query(models.InboxItem).filter(models.InboxItem.processed == False).all()
+
+
+# --- Task Routes ---
+@app.post("/api/tasks", response_model=schemas.TaskResponse, status_code=status.HTTP_201_CREATED)
+def create_task(task: schemas.TaskCreate, db: Session = Depends(get_db)):
+    db_task = models.Task(**task.model_dump())
+    db.add(db_task)
+    db.commit()
+    db.refresh(db_task)
+    return db_task
+
+
+@app.get("/api/tasks", response_model=List[schemas.TaskResponse])
+def get_tasks(db: Session = Depends(get_db)):
+    return db.query(models.Task).all()
+
+
+# Quick schema for study/notes just for testing
+class StudyResponse(schemas.BaseModel):
+    id: int
+    topic: str | None
+
+    class Config:
+        from_attributes = True
+
+
+@app.get("/api/study", response_model=List[StudyResponse])
+def get_study(db: Session = Depends(get_db)):
+    return db.query(models.StudySession).all()
