@@ -40,3 +40,7 @@ class TaskResponse(TaskBase):
 
     class Config:
         from_attributes = True
+
+
+class TaskUpdate(BaseModel):
+    is_completed: bool | None = None

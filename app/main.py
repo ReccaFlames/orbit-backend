@@ -128,3 +128,28 @@ class StudyResponse(schemas.BaseModel):
 @app.get("/api/study", response_model=List[StudyResponse])
 def get_study(db: Session = Depends(get_db)):
     return db.query(models.StudySession).all()
+
+
+@app.patch("/api/tasks/{task_id}", response_model=schemas.TaskResponse)
+def update_task(task_id: int, task_update: schemas.TaskUpdate, db: Session = Depends(get_db)):
+    db_task = db.query(models.Task).filter(models.Task.id == task_id).first()
+    if not db_task:
+        raise HTTPException(status_code=404, detail="Task not found")
+
+    if task_update.is_completed is not None:
+        db_task.is_completed = task_update.is_completed
+
+    db.commit()
+    db.refresh(db_task)
+    return db_task
+
+
+@app.delete("/api/tasks/{task_id}", status_code=status.HTTP_204_NO_CONTENT)
+def delete_task(task_id: int, db: Session = Depends(get_db)):
+    db_task = db.query(models.Task).filter(models.Task.id == task_id).first()
+    if not db_task:
+        raise HTTPException(status_code=404, detail="Task not found")
+
+    db.delete(db_task)
+    db.commit()
+    return None
