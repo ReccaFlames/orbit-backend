@@ -144,3 +144,35 @@ async def generate_date_ideas(preferences_text: str) -> dict:
         raise Exception(f"AI returned invalid JSON: {e}")
     except Exception as e:
         raise Exception(f"Unexpected error: {type(e).__name__}: {e}")
+
+
+TEXT_DRAFTER_PROMPT = """
+You are drafting a short, natural text message from a husband to his wife.
+Tone: {vibe}
+Context about her preferences: {context}
+
+Rules:
+1. Keep it under 60 words.
+2. Sound natural, warm, and human. Do NOT sound like an AI, and do not use robotic phrases like "I hope this message finds you well."
+3. Return ONLY the raw text of the message. No quotes, no markdown, no explanations.
+"""
+
+
+async def draft_proactive_text(vibe: str, context: str) -> str:
+    """Calls local Ollama API to draft a text message."""
+    full_prompt = TEXT_DRAFTER_PROMPT.format(vibe=vibe, context=context)
+
+    async with httpx.AsyncClient(timeout=30.0) as client:
+        response = await client.post(
+            OLLAMA_URL,
+            json={
+                "model": MODEL_NAME,
+                "prompt": full_prompt,
+                "stream": False
+            }
+        )
+        response.raise_for_status()
+
+    result = response.json()
+    # Clean up any stray quotes or whitespace the model might add
+    return result.get("response", "").strip().strip('"').strip()

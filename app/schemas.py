@@ -75,3 +75,11 @@ class DateIdea(BaseModel):
 
 class DateIdeasResponse(BaseModel):
     ideas: List[DateIdea]
+
+
+class TextDraftRequest(BaseModel):
+    vibe: str
+
+
+class TextDraftResponse(BaseModel):
+    drafted_text: str

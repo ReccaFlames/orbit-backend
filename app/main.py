@@ -238,3 +238,21 @@ async def generate_date_ideas_endpoint(db: Session = Depends(get_db)):
         import traceback
         traceback.print_exc()  # Print full stack trace
         raise HTTPException(status_code=500, detail=f"Failed to generate date ideas: {str(e)}")
+
+
+@app.post("/api/text-draft", response_model=schemas.TextDraftResponse)
+async def draft_text_endpoint(request: schemas.TextDraftRequest, db: Session = Depends(get_db)):
+    # Fetch relationship notes for context
+    notes = db.query(models.RelationshipNote).all()
+
+    if not notes:
+        context = "She loves spending quality time together and appreciates thoughtful gestures."
+    else:
+        context = "\n".join([f"- {note.title}" for note in notes])
+
+    try:
+        drafted_text = await ollama_service.draft_proactive_text(vibe=request.vibe, context=context)
+        return schemas.TextDraftResponse(drafted_text=drafted_text)
+    except Exception as e:
+        print(f"Text drafting failed: {e}")
+        raise HTTPException(status_code=500, detail="Failed to draft text. Is Ollama running?")
