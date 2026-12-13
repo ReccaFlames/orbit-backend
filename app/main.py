@@ -58,23 +58,12 @@ async def create_and_process_inbox(item: schemas.InboxItemCreate, db: Session = 
         # Process Study Sessions (SMART UPSERT)
         today = datetime.date.today()
         for s in parsed_data.get("study_sessions", []):
-            # Check if a session for today already exists
-            existing_session = db.query(models.StudySession).filter(models.StudySession.date == today).first()
-
-            if existing_session:
-                # Update the existing session
-                if s.get("topic"):
-                    existing_session.topic = s.get("topic")
-                if s.get("leetcode_problem_url"):
-                    existing_session.leetcode_problem_url = s.get("leetcode_problem_url")
-            else:
-                # Create a new session
-                new_study = models.StudySession(
-                    date=today,
-                    topic=s.get("topic"),
-                    leetcode_problem_url=s.get("leetcode_problem_url")
-                )
-                db.add(new_study)
+            new_study = models.StudySession(
+                date=datetime.date.today(),
+                topic=s.get("topic"),
+                leetcode_problem_url=s.get("leetcode_problem_url")
+            )
+            db.add(new_study)
 
         # Process Relationship Notes
         for r in parsed_data.get("relationship_notes", []):
@@ -125,7 +114,7 @@ class StudyResponse(schemas.BaseModel):
         from_attributes = True
 
 
-@app.get("/api/study", response_model=List[StudyResponse])
+@app.get("/api/study", response_model=List[schemas.StudySessionResponse])
 def get_study(db: Session = Depends(get_db)):
     return db.query(models.StudySession).all()
 
@@ -153,3 +142,64 @@ def delete_task(task_id: int, db: Session = Depends(get_db)):
     db.delete(db_task)
     db.commit()
     return None
+
+
+@app.delete("/api/study/{session_id}", status_code=status.HTTP_204_NO_CONTENT)
+def delete_study_session(session_id: int, db: Session = Depends(get_db)):
+    db_session = db.query(models.StudySession).filter(models.StudySession.id == session_id).first()
+    if not db_session:
+        raise HTTPException(status_code=404, detail="Study session not found")
+
+    db.delete(db_session)
+    db.commit()
+    return None
+
+
+@app.get("/api/study/streak", response_model=schemas.StreakResponse)
+def get_study_streak(db: Session = Depends(get_db)):
+    """Calculate current consecutive-day study streak based on UNIQUE dates."""
+
+    # Get all UNIQUE dates where a study session occurred, ordered descending
+    unique_dates_query = db.query(models.StudySession.date).distinct().order_by(models.StudySession.date.desc()).all()
+    unique_dates = [row[0] for row in unique_dates_query]  # Extract just the date objects
+
+    total_sessions = db.query(models.StudySession).count()
+
+    if not unique_dates:
+        return schemas.StreakResponse(current_streak=0, longest_streak=0, total_sessions=0)
+
+    today = datetime.date.today()
+    last_date = unique_dates[0]
+
+    # Check if the streak is alive (studied today or yesterday)
+    if (today - last_date).days > 1:
+        current_streak = 0
+    else:
+        current_streak = 1
+        for i in range(1, len(unique_dates)):
+            diff = (unique_dates[i - 1] - unique_dates[i]).days
+            if diff == 1:
+                current_streak += 1
+            else:
+                break  # Streak broken
+
+    # Calculate longest streak
+    longest_streak = 0
+    temp_streak = 0
+    for i in range(len(unique_dates)):
+        if i == 0:
+            temp_streak = 1
+        else:
+            diff = (unique_dates[i - 1] - unique_dates[i]).days
+            if diff == 1:
+                temp_streak += 1
+            else:
+                longest_streak = max(longest_streak, temp_streak)
+                temp_streak = 1
+    longest_streak = max(longest_streak, temp_streak)
+
+    return schemas.StreakResponse(
+        current_streak=current_streak,
+        longest_streak=longest_streak,
+        total_sessions=total_sessions
+    )

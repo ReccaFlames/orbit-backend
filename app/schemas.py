@@ -44,3 +44,21 @@ class TaskResponse(TaskBase):
 
 class TaskUpdate(BaseModel):
     is_completed: bool | None = None
+
+
+class StreakResponse(BaseModel):
+    current_streak: int
+    longest_streak: int
+    total_sessions: int
+
+class StudySessionResponse(BaseModel):
+    id: int
+    date: datetime.date
+    topic: str | None = None
+    leetcode_problem_url: str | None = None
+    notes: str | None = None
+    streak_count: int
+    created_at: datetime.datetime
+
+    class Config:
+        from_attributes = True

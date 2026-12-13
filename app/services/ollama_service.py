@@ -25,7 +25,10 @@ The JSON must strictly follow this schema:
   ]
 }
 
-If a category has no items, return an empty list for that key.
+CRITICAL RULES:
+1. If the user provides a URL (e.g., leetcode.com), you MUST extract it into "leetcode_problem_url".
+2. The "topic" should be the core subject (e.g., "binary search"), separate from the URL.
+3. If a category has no items, return an empty list [] for that key.
 """
 
 
