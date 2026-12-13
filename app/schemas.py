@@ -1,5 +1,7 @@
 # app/schemas.py
 import datetime
+from typing import List
+
 from pydantic import BaseModel
 from .models import TaskCategory, NoteType, EnergyLevel
 
@@ -51,6 +53,7 @@ class StreakResponse(BaseModel):
     longest_streak: int
     total_sessions: int
 
+
 class StudySessionResponse(BaseModel):
     id: int
     date: datetime.date
@@ -62,3 +65,13 @@ class StudySessionResponse(BaseModel):
 
     class Config:
         from_attributes = True
+
+
+class DateIdea(BaseModel):
+    title: str
+    description: str
+    vibe: str
+
+
+class DateIdeasResponse(BaseModel):
+    ideas: List[DateIdea]

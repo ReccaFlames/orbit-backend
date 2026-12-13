@@ -203,3 +203,38 @@ def get_study_streak(db: Session = Depends(get_db)):
         longest_streak=longest_streak,
         total_sessions=total_sessions
     )
+
+
+@app.get("/api/date-ideas/generate", response_model=schemas.DateIdeasResponse)
+async def generate_date_ideas_endpoint(db: Session = Depends(get_db)):
+    # 1. Fetch all relationship notes
+    notes = db.query(models.RelationshipNote).all()
+
+    if not notes:
+        preferences_text = "No specific preferences recorded yet. Generate 3 universally appealing, thoughtful weekend date ideas."
+    else:
+        preferences_text = "\n".join([f"- [{note.type.value}] {note.title}: {note.details or ''}" for note in notes])
+
+    # 2. Call the AI service with better error handling
+    try:
+        result = await ollama_service.generate_date_ideas(preferences_text)
+        print(f"AI Result: {result}")  # Debug log
+
+        # Validate the result structure
+        if "ideas" not in result:
+            print(f"ERROR: Missing 'ideas' key in result: {result}")
+            raise HTTPException(status_code=500, detail="AI returned invalid format")
+
+        # Validate each idea has required fields
+        for idea in result["ideas"]:
+            if not all(k in idea for k in ["title", "description", "vibe"]):
+                print(f"ERROR: Idea missing required fields: {idea}")
+                raise HTTPException(status_code=500, detail="AI returned incomplete date ideas")
+
+        return schemas.DateIdeasResponse(**result)
+
+    except Exception as e:
+        print(f"Date generation failed: {type(e).__name__}: {str(e)}")
+        import traceback
+        traceback.print_exc()  # Print full stack trace
+        raise HTTPException(status_code=500, detail=f"Failed to generate date ideas: {str(e)}")

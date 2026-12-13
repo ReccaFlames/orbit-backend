@@ -66,3 +66,81 @@ async def process_brain_dump(raw_text: str) -> Dict[str, Any]:
 
     # Parse and return the structured data
     return extract_json_from_text(ai_response_text)
+
+
+DATE_PLANNER_PROMPT = """
+You are a thoughtful, romantic, and creative date planner. 
+You will be given a list of preferences, interests, and past date ideas about a user's wife.
+Your job is to generate exactly 3 distinct, highly personalized date ideas for the upcoming weekend.
+
+The ideas should vary in "vibe" (e.g., one cozy night in, one active outing, one food-focused experience).
+Do not include any conversational text. Return ONLY valid JSON.
+
+The JSON must strictly follow this schema:
+{
+  "ideas": [
+    {
+      "title": "A catchy, short title for the date",
+      "description": "A 2-3 sentence description of the plan, including what to do and why she will like it based on her preferences.",
+      "vibe": "Cozy | Active | Foodie | Adventurous | Cultural"
+    }
+  ]
+}
+"""
+
+
+# app/services/ollama_service.py (Find the generate_date_ideas function and update the timeout)
+
+async def generate_date_ideas(preferences_text: str) -> dict:
+    """Calls local Ollama API to generate date ideas based on preferences."""
+    full_prompt = f"{DATE_PLANNER_PROMPT}\n\nWife's Preferences & Notes:\n{preferences_text}\n\nJSON Output:"
+
+    try:
+        async with httpx.AsyncClient(timeout=120.0) as client:  # Increased to 120 seconds
+            response = await client.post(
+                OLLAMA_URL,
+                json={
+                    "model": MODEL_NAME,
+                    "prompt": full_prompt,
+                    "stream": False,
+                    "format": "json"
+                }
+            )
+            response.raise_for_status()
+
+        result = response.json()
+        ai_response_text = result.get("response", "")
+        print(f"Raw AI response: {ai_response_text[:200]}...")  # Debug log
+
+        parsed = extract_json_from_text(ai_response_text)
+
+        # Ensure we have the right structure
+        if "ideas" not in parsed:
+            if isinstance(parsed, list):
+                parsed = {"ideas": parsed}
+            else:
+                raise ValueError(f"Expected 'ideas' key, got: {list(parsed.keys())}")
+
+        # Ensure we have exactly 3 ideas
+        ideas = parsed["ideas"]
+        if len(ideas) < 3:
+            while len(ideas) < 3:
+                ideas.append({
+                    "title": "Spontaneous Adventure",
+                    "description": "Let's explore somewhere new together!",
+                    "vibe": "Adventurous"
+                })
+        elif len(ideas) > 3:
+            ideas = ideas[:3]
+
+        parsed["ideas"] = ideas
+        return parsed
+
+    except httpx.TimeoutException:
+        raise Exception("AI request timed out after 120 seconds. The model might be slow or overloaded.")
+    except httpx.HTTPError as e:
+        raise Exception(f"HTTP error calling Ollama: {e}")
+    except json.JSONDecodeError as e:
+        raise Exception(f"AI returned invalid JSON: {e}")
+    except Exception as e:
+        raise Exception(f"Unexpected error: {type(e).__name__}: {e}")
