@@ -101,8 +101,28 @@ def create_task(task: schemas.TaskCreate, db: Session = Depends(get_db)):
 
 
 @app.get("/api/tasks", response_model=List[schemas.TaskResponse])
-def get_tasks(db: Session = Depends(get_db)):
-    return db.query(models.Task).all()
+def get_tasks(
+        energy_level: str | None = None,  # Optional query parameter
+        db: Session = Depends(get_db)
+):
+    query = db.query(models.Task).filter(models.Task.is_completed == False)
+
+    # If energy level is provided, filter by category complexity
+    if energy_level:
+        if energy_level == "LOW":
+            # Only show quick, easy tasks (GROCERY, CHORE)
+            query = query.filter(models.Task.category.in_([
+                models.TaskCategory.GROCERY,
+                models.TaskCategory.CHORE
+            ])).limit(3)
+        elif energy_level == "MEDIUM":
+            # Show everything except complex ERRAND tasks
+            query = query.limit(5)
+        else:  # HIGH
+            # Show all tasks
+            query = query.limit(10)
+
+    return query.all()
 
 
 # Quick schema for study/notes just for testing
@@ -115,8 +135,18 @@ class StudyResponse(schemas.BaseModel):
 
 
 @app.get("/api/study", response_model=List[schemas.StudySessionResponse])
-def get_study(db: Session = Depends(get_db)):
-    return db.query(models.StudySession).all()
+def get_study(
+        energy_level: str | None = None,
+        db: Session = Depends(get_db)
+):
+    query = db.query(models.StudySession).order_by(models.StudySession.date.desc())
+
+    # If energy level is LOW, only show today's session (micro-learning)
+    if energy_level == "LOW":
+        today = datetime.date.today()
+        query = query.filter(models.StudySession.date == today).limit(1)
+
+    return query.all()
 
 
 @app.patch("/api/tasks/{task_id}", response_model=schemas.TaskResponse)
@@ -256,3 +286,37 @@ async def draft_text_endpoint(request: schemas.TextDraftRequest, db: Session = D
     except Exception as e:
         print(f"Text drafting failed: {e}")
         raise HTTPException(status_code=500, detail="Failed to draft text. Is Ollama running?")
+
+
+@app.post("/api/energy", response_model=schemas.EnergyLogResponse, status_code=status.HTTP_201_CREATED)
+def log_energy(request: schemas.EnergyLogRequest, db: Session = Depends(get_db)):
+    # Default to today if no date provided
+    log_date = request.date or datetime.date.today()
+
+    # Check if energy already logged for this date (upsert)
+    existing = db.query(models.EnergyLog).filter(models.EnergyLog.date == log_date).first()
+
+    if existing:
+        # Update existing log
+        existing.level = models.EnergyLevel(request.level)
+        existing.notes = request.notes
+        db.commit()
+        db.refresh(existing)
+        return existing
+    else:
+        # Create new log
+        new_log = models.EnergyLog(
+            date=log_date,
+            level=models.EnergyLevel(request.level),
+            notes=request.notes
+        )
+        db.add(new_log)
+        db.commit()
+        db.refresh(new_log)
+        return new_log
+
+
+@app.get("/api/energy/today", response_model=schemas.EnergyLogResponse | None)
+def get_today_energy(db: Session = Depends(get_db)):
+    today = datetime.date.today()
+    return db.query(models.EnergyLog).filter(models.EnergyLog.date == today).first()

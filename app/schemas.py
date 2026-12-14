@@ -83,3 +83,20 @@ class TextDraftRequest(BaseModel):
 
 class TextDraftResponse(BaseModel):
     drafted_text: str
+
+
+class EnergyLogRequest(BaseModel):
+    level: str  # "HIGH", "MEDIUM", or "LOW"
+    date: datetime.date | None = None  # Optional, defaults to today
+    notes: str | None = None
+
+
+class EnergyLogResponse(BaseModel):
+    id: int
+    date: datetime.date
+    level: str
+    notes: str | None
+    created_at: datetime.datetime
+
+    class Config:
+        from_attributes = True
