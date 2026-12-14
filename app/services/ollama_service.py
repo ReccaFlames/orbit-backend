@@ -176,3 +176,46 @@ async def draft_proactive_text(vibe: str, context: str) -> str:
     result = response.json()
     # Clean up any stray quotes or whitespace the model might add
     return result.get("response", "").strip().strip('"').strip()
+
+
+SOCRATIC_HINT_PROMPT = """
+You are a senior software engineer mentoring a junior developer who is stuck on a LeetCode problem.
+The junior dev has provided the problem description below.
+
+PROBLEM:
+{problem}
+
+Your job is to give them a SINGLE, focused hint that helps them think about the problem differently.
+Do NOT give them the solution, the code, or the algorithm name directly.
+
+Instead, guide them with:
+- A question that makes them think about edge cases
+- A suggestion to consider a specific data structure
+- A prompt to think about time/space complexity trade-offs
+- An analogy to a simpler version of the problem
+
+Rules:
+1. Keep your hint under 80 words.
+2. Be encouraging but not condescending.
+3. Return ONLY the hint text. No greetings, no markdown, no explanations.
+4. If the problem description is unclear, ask them to clarify what part they are stuck on.
+"""
+
+
+async def generate_socratic_hint(problem_description: str) -> str:
+    """Calls local Ollama API to generate a Socratic hint for a LeetCode problem."""
+    full_prompt = SOCRATIC_HINT_PROMPT.format(problem=problem_description)
+
+    async with httpx.AsyncClient(timeout=30.0) as client:
+        response = await client.post(
+            OLLAMA_URL,
+            json={
+                "model": MODEL_NAME,
+                "prompt": full_prompt,
+                "stream": False
+            }
+        )
+        response.raise_for_status()
+
+    result = response.json()
+    return result.get("response", "").strip().strip('"').strip()

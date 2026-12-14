@@ -100,3 +100,11 @@ class EnergyLogResponse(BaseModel):
 
     class Config:
         from_attributes = True
+
+
+class HintRequest(BaseModel):
+    problem_description: str
+
+
+class HintResponse(BaseModel):
+    hint: str

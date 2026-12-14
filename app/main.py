@@ -320,3 +320,19 @@ def log_energy(request: schemas.EnergyLogRequest, db: Session = Depends(get_db))
 def get_today_energy(db: Session = Depends(get_db)):
     today = datetime.date.today()
     return db.query(models.EnergyLog).filter(models.EnergyLog.date == today).first()
+
+
+# app/main.py (Add to the bottom)
+
+@app.post("/api/study/hint", response_model=schemas.HintResponse)
+async def get_study_hint(request: schemas.HintRequest):
+    """Generate a Socratic hint for a LeetCode problem."""
+    if not request.problem_description.strip():
+        raise HTTPException(status_code=400, detail="Problem description cannot be empty")
+
+    try:
+        hint = await ollama_service.generate_socratic_hint(request.problem_description)
+        return schemas.HintResponse(hint=hint)
+    except Exception as e:
+        print(f"Hint generation failed: {e}")
+        raise HTTPException(status_code=500, detail="Failed to generate hint. Is Ollama running?")
