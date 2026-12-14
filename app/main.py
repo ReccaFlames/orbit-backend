@@ -336,3 +336,78 @@ async def get_study_hint(request: schemas.HintRequest):
     except Exception as e:
         print(f"Hint generation failed: {e}")
         raise HTTPException(status_code=500, detail="Failed to generate hint. Is Ollama running?")
+
+
+# app/main.py (Replace the existing GET /api/study/streak endpoint)
+
+@app.get("/api/study/streak", response_model=dict)
+def get_study_streak(db: Session = Depends(get_db)):
+    """Calculate streak and daily goal based on energy level."""
+
+    # Get unique dates
+    unique_dates_query = db.query(models.StudySession.date).distinct().order_by(models.StudySession.date.desc()).all()
+    unique_dates = [row[0] for row in unique_dates_query]
+
+    total_sessions = db.query(models.StudySession).count()
+
+    # Get today's energy level
+    today = datetime.date.today()
+    today_energy = db.query(models.EnergyLog).filter(models.EnergyLog.date == today).first()
+
+    # Set daily goal based on energy
+    if today_energy:
+        if today_energy.level == models.EnergyLevel.HIGH:
+            daily_goal_minutes = 45
+            goal_description = "Tackle a hard problem"
+        elif today_energy.level == models.EnergyLevel.MEDIUM:
+            daily_goal_minutes = 20
+            goal_description = "Review concepts"
+        else:  # LOW
+            daily_goal_minutes = 10
+            goal_description = "Light review only"
+    else:
+        daily_goal_minutes = 20
+        goal_description = "Complete your check-in first"
+
+    # Check if studied today
+    studied_today = today in unique_dates if unique_dates else False
+
+    # Calculate current streak
+    if not unique_dates:
+        current_streak = 0
+    else:
+        last_date = unique_dates[0]
+        if (today - last_date).days > 1:
+            current_streak = 0
+        else:
+            current_streak = 1
+            for i in range(1, len(unique_dates)):
+                diff = (unique_dates[i - 1] - unique_dates[i]).days
+                if diff == 1:
+                    current_streak += 1
+                else:
+                    break
+
+    # Calculate longest streak
+    longest_streak = 0
+    temp_streak = 0
+    for i in range(len(unique_dates)):
+        if i == 0:
+            temp_streak = 1
+        else:
+            diff = (unique_dates[i - 1] - unique_dates[i]).days
+            if diff == 1:
+                temp_streak += 1
+            else:
+                longest_streak = max(longest_streak, temp_streak)
+                temp_streak = 1
+    longest_streak = max(longest_streak, temp_streak)
+
+    return {
+        "current_streak": current_streak,
+        "longest_streak": longest_streak,
+        "total_sessions": total_sessions,
+        "studied_today": studied_today,
+        "daily_goal_minutes": daily_goal_minutes,
+        "goal_description": goal_description
+    }
